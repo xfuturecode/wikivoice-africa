@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# documentation interne (non committée sur GitHub)
+DOCUMENTATION_INTERNE.md
+/docs-interne/**
