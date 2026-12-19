@@ -1,0 +1,26 @@
+{
+  "name": "WikiVoice-Africa",
+  "short_name": "WikiVoice",
+  "description": "Enregistreur vocal hors-ligne pour Wikipédia, Wiktionnaire et Wikimedia Commons — langues africaines.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#0b5ed6",
+  "lang": "fr",
+  "dir": "ltr",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+  "categories": ["education", "reference", "utility"]
+}
