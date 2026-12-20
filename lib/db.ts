@@ -3,7 +3,7 @@ const DB_VERSION = 1;
 const STORE_NAME = "contributions";
 
 type Category = "pronunciation" | "definition" | "article_stub";
-type Status = "offline_pending" | "ready_to_export";
+type Status = "offline_pending" | "ready_to_export" | "synced" | "sync_error";
 
 export interface Contribution {
   id: string;

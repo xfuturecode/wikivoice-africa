@@ -123,6 +123,7 @@ export default function Home() {
   const [contributions, setContributions] = useState<Contribution[]>([]);
   const [toast, setToast] = useState("");
   const [mime] = useState(pickMime);
+  const [syncingId, setSyncingId] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -292,9 +293,67 @@ export default function Home() {
 
   const exportItem = async (c: Contribution) => {
     downloadBlob(c);
-    await navigator.clipboard.writeText(generateWikitexte(c));
+    try {
+      await navigator.clipboard.writeText(generateWikitexte(c));
+      showToast("Audio téléchargé + wikitexte copié");
+    } catch {
+      showToast("Audio téléchargé (copie wikitexte bloquée)");
+    }
     await updateStatus(c.id, "ready_to_export");
     await loadContributions();
+  };
+
+  const syncContribution = async (c: Contribution) => {
+    if (!isOnline) {
+      showToast("Connexion requise pour synchroniser");
+      return;
+    }
+    setSyncingId(c.id);
+    try {
+      const wikitexte = generateWikitexte(c);
+      const filename = exportFileName(
+        { language_code: c.language_code, title: c.title, author: c.author },
+        extOf(c.audio_blob.type)
+      );
+
+      // Tente l'upload vers l'API Wikimedia Commons.
+      // Nécessite une authentification OAuth (en développement, roadmap).
+      // En l'absence de token, l'API retourne 401/403.
+      const response = await fetch("https://commons.wikimedia.org/w/api.php", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": "WikiVoice-Africa/1.0 (https://wikivoice.vercel.app)",
+        },
+        body: new URLSearchParams({
+          action: "upload",
+          format: "json",
+          filename,
+          comment: "Upload via WikiVoice-Africa",
+          text: wikitexte,
+          ignorewarnings: "true",
+        }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok && data.upload && data.upload.result === "Success") {
+        await updateStatus(c.id, "synced");
+        showToast("Synchronisé avec Wikimedia Commons");
+      } else {
+        await updateStatus(c.id, "sync_error");
+        showToast(
+          data.error?.info ||
+            "Synchronisation directe indisponible (authentification OAuth requise — roadmap). Utilisez l'export manuel."
+        );
+      }
+    } catch {
+      await updateStatus(c.id, "sync_error");
+      showToast("Erreur de synchronisation avec Commons");
+    } finally {
+      setSyncingId(null);
+      await loadContributions();
+    }
   };
 
   const exportAll = async () => {
@@ -674,9 +733,15 @@ export default function Home() {
                         <div className="queue-item-header">
                           <div className="queue-title">{c.title}</div>
                           <span
-                            className={`badge ${c.status === "ready_to_export" ? "badge-ready" : "badge-pending"}`}
+                            className={`badge ${c.status === "ready_to_export" ? "badge-ready" : c.status === "synced" ? "badge-synced" : c.status === "sync_error" ? "badge-error" : "badge-pending"}`}
                           >
-                            {c.status === "ready_to_export" ? "Prêt à exporter" : "Hors-ligne"}
+                            {c.status === "ready_to_export"
+                              ? "Prêt à exporter"
+                              : c.status === "synced"
+                                ? "Synchronisé"
+                                : c.status === "sync_error"
+                                  ? "Erreur sync"
+                                  : "Hors-ligne"}
                           </span>
                         </div>
                         <div className="queue-meta">
@@ -685,49 +750,109 @@ export default function Home() {
                           <span>{formatSize(c.audio_blob.size)}</span>
                           <span>{new Date(c.created_at).toLocaleString("fr-FR")}</span>
                         </div>
-                        <div className="queue-actions">
-                          <button
-                            className="icon-btn"
-                            onClick={() => exportItem(c)}
-                            title="Télécharger l'audio + copier le wikitexte"
-                          >
-                            <svg
-                              width="14"
-                              height="14"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              aria-hidden="true"
+                          <div className="queue-actions">
+                            {c.status === "ready_to_export" && isOnline ? (
+                              <button
+                                className="icon-btn"
+                                onClick={() => syncContribution(c)}
+                                disabled={syncingId === c.id}
+                                title="Synchroniser avec Wikimedia Commons"
+                              >
+                                {syncingId === c.id ? (
+                                  <svg
+                                    width="14"
+                                    height="14"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                    style={{ animation: "spin 1s linear infinite" }}
+                                  >
+                                    <circle cx="12" cy="12" r="10" />
+                                    <path d="M12 6v6m4 6v-6" />
+                                  </svg>
+                                ) : (
+                                  <svg
+                                    width="14"
+                                    height="14"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                  >
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                    <polyline points="7 10 12 15 17 10" />
+                                    <line x1="12" y1="15" x2="12" y2="3" />
+                                  </svg>
+                                )}
+                              </button>
+                            ) : c.status === "ready_to_export" && !isOnline ? (
+                              <button className="icon-btn" disabled title="Hors-ligne">
+                                <svg
+                                  width="14"
+                                  height="14"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                  <polyline points="7 10 12 15 17 10" />
+                                  <line x1="12" y1="15" x2="12" y2="3" />
+                                </svg>
+                              </button>
+                            ) : null}
+                            <button
+                              className="icon-btn"
+                              onClick={() => exportItem(c)}
+                              title="Télécharger l'audio + copier le wikitexte"
                             >
-                              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                              <polyline points="7 10 12 15 17 10" />
-                              <line x1="12" y1="15" x2="12" y2="3" />
-                            </svg>
-                          </button>
-                          <button
-                            className="icon-btn danger"
-                            onClick={() => removeItem(c.id)}
-                            title="Supprimer"
-                          >
-                            <svg
-                              width="14"
-                              height="14"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              aria-hidden="true"
+                              <svg
+                                width="14"
+                                height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                <polyline points="7 10 12 15 17 10" />
+                                <line x1="12" y1="15" x2="12" y2="3" />
+                              </svg>
+                            </button>
+                            <button
+                              className="icon-btn danger"
+                              onClick={() => removeItem(c.id)}
+                              title="Supprimer"
                             >
-                              <polyline points="3 6 5 6 21 6" />
-                              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                            </svg>
-                          </button>
-                        </div>
+                              <svg
+                                width="14"
+                                height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <polyline points="3 6 5 6 21 6" />
+                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                              </svg>
+                            </button>
+                          </div>
                       </div>
                     ))}
                   </div>
